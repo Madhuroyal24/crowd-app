@@ -28,3 +28,13 @@ __pycache__/
 .venv/
 env/
 venv/
+.pytest_cache/
+
+# Android / Gradle caches & backups
+.kotlin/
+*.bak
+
+# Automation runtime logs & screenshots
+automation/logs/
+automation/screenshots/
+automation/reports/

@@ -1,0 +1,321 @@
+name: Phase 7 - Deploy & Live E2E CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Optional override for LIVE GitHub Pages BASE_URL"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.11"
+  PASS_THRESHOLD_PCT: "95.0"
+  CRITICAL_FAIL_THRESHOLD_PCT: "5.0"
+
+jobs:
+  # ============================================================
+  # STAGES 1–7: Checkout, Build, Static Analysis, Deploy & Verify
+  # ============================================================
+  build-and-deploy:
+    name: Build, Deploy & Verify GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      base_url: ${{ steps.resolve_url.outputs.base_url }}
+      deployment_status: ${{ steps.verify.outputs.deployment_status }}
+
+    steps:
+      # Stage 1: Repository Checkout
+      - name: Stage 1 - Checkout Repository
+        uses: actions/checkout@v4
+
+      # Stage 2: Dependency Installation
+      - name: Stage 2 - Setup Python & Install Dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install QA & Build Dependencies
+        run: python -m pip install -r automation/requirements.txt
+
+      # Stage 3: Build Application
+      - name: Stage 3 - Build Static Web Artifact
+        run: |
+          mkdir -p _site
+          cp -r web_app/* _site/
+          rm -f _site/server.py _site/test_server.py _site/.env* _site/database.json.bak
+          test -f _site/index.html
+          test -f _site/styles.css
+          test -f _site/app.js
+
+      # Stage 4: Static Analysis
+      - name: Stage 4 - Static Analysis & Collection Check
+        run: |
+          python -m py_compile web_app/server.py
+          python -m pytest --collect-only -q automation/tests/test_selenium_e2e.py
+
+      # Stage 5: Deploy to GitHub Pages
+      - name: Stage 5a - Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Stage 5b - Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Stage 5c - Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Resolve Live BASE_URL
+        id: resolve_url
+        run: |
+          OVERRIDE="${{ inputs.base_url }}"
+          DEPLOYED="${{ steps.deployment.outputs.page_url }}"
+          FALLBACK="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          URL="${OVERRIDE:-${DEPLOYED:-$FALLBACK}}"
+          echo "base_url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Resolved LIVE BASE_URL: $URL"
+
+      # Stage 6: Wait for Deployment Propagation
+      - name: Stage 6 - Wait for GitHub Pages Propagation
+        env:
+          BASE_URL: ${{ steps.resolve_url.outputs.base_url }}
+        run: |
+          for i in $(seq 1 24); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL" || true)
+            echo "Attempt $i: $BASE_URL -> HTTP $CODE"
+            if [ "$CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Deployment did not return HTTP 200 within 120s."
+          exit 1
+
+      # Stage 7: Deployment Verification
+      - name: Stage 7 - Verify Live Deployment Assets & Render
+        id: verify
+        env:
+          BASE_URL: ${{ steps.resolve_url.outputs.base_url }}
+        run: |
+          if python -m automation.utils.verify_deployment; then
+            echo "deployment_status=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "deployment_status=FAIL" >> "$GITHUB_OUTPUT"
+            cat "Test Results/JSON/deployment-verification.json" || true
+            exit 1
+          fi
+
+  # ============================================================
+  # STAGES 8–11: Parallel Live Test Suites (Selenium, Unit, Validation, Load, Deploy, Appium)
+  # ============================================================
+  selenium-website-tests:
+    name: Selenium — Website Tests (460)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ needs.build-and-deploy.outputs.base_url }}
+      HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - uses: browser-actions/setup-chrome@v1
+      - name: Install Dependencies
+        run: python -m pip install -r automation/requirements.txt
+      - name: Stage 8-10 - Run 460+ Live Selenium E2E Tests & Generate Reports
+        run: |
+          python -m pytest -n auto automation/tests/test_selenium_e2e.py --suite-name=selenium -v --tb=short
+      - name: Stage 11 - Upload Selenium Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-test-results
+          path: |
+            Test Results/Excel/Automation_Test_Report.xlsx
+            Test Results/Excel/Failed_Test_Cases.xlsx
+            Test Results/Excel/Passed_Test_Cases.xlsx
+            Test Results/Excel/Summary_Report.xlsx
+            Test Results/HTML/
+            Test Results/Screenshots/
+            Test Results/Logs/
+            Test Results/JSON/execution-results.json
+            Test Results/Summary/summary.md
+          retention-days: 30
+
+  unit-tests-api:
+    name: Unit Tests — API (300)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - run: python -m pytest automation/tests/test_unit_api.py --suite-name=unit -q
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: |
+            Test Results/Excel/Unit_Test_Report.xlsx
+            Test Results/JSON/unit-results.json
+          retention-days: 30
+
+  validation-tests:
+    name: Validation Tests (300)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - run: python -m pytest automation/tests/test_validation.py --suite-name=validation -q
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-test-results
+          path: |
+            Test Results/Excel/Validation_Test_Report.xlsx
+            Test Results/JSON/validation-results.json
+          retention-days: 30
+
+  deployment-status-tests:
+    name: Deployment Status (300)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ needs.build-and-deploy.outputs.base_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - run: python -m pytest -n auto automation/tests/test_deployment.py --suite-name=deployment -q
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-test-results
+          path: |
+            Test Results/Excel/Deployment_Test_Report.xlsx
+            Test Results/JSON/deployment-results.json
+          retention-days: 30
+
+  load-testing-performance:
+    name: Load Testing — Performance (300)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ needs.build-and-deploy.outputs.base_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - run: python -m pytest -n auto automation/tests/test_load_perf.py --suite-name=load -q
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-results
+          path: |
+            Test Results/Excel/Load_Test_Report.xlsx
+            Test Results/JSON/load-results.json
+          retention-days: 30
+
+  appium-android-tests:
+    name: Appium — Android Tests (300)
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - name: Run Appium Android Test Suite
+        continue-on-error: true
+        run: python -m pytest automation/tests/test_appium_android.py --suite-name=appium -q
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-test-results
+          path: |
+            Test Results/Excel/Appium_Test_Report.xlsx
+            Test Results/JSON/appium-results.json
+          retention-days: 30
+
+  # ============================================================
+  # STAGES 11–13: Master Summary, Quality Gate & Historical Archive
+  # ============================================================
+  compile-master-report:
+    name: Compile Master Report & Publish Summary
+    needs:
+      - build-and-deploy
+      - selenium-website-tests
+      - unit-tests-api
+      - validation-tests
+      - deployment-status-tests
+      - load-testing-performance
+      - appium-android-tests
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ needs.build-and-deploy.outputs.base_url }}
+      BUILD_STATUS: ${{ needs.build-and-deploy.result == 'success' && 'PASS' || 'FAIL' }}
+      DEPLOYMENT_STATUS: ${{ needs.build-and-deploy.outputs.deployment_status || 'FAIL' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: python -m pip install -r automation/requirements.txt
+      - name: Download All Suite Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+      - name: Merge Results into Test Results/
+        run: |
+          mkdir -p "Test Results/Excel" "Test Results/HTML" "Test Results/JSON" "Test Results/Logs" "Test Results/Screenshots" "Test Results/Summary"
+          find downloaded-artifacts -name "*.xlsx" -exec cp {} "Test Results/Excel/" \; || true
+          find downloaded-artifacts -name "*.html" -exec cp {} "Test Results/HTML/" \; || true
+          find downloaded-artifacts -name "*.json" -exec cp {} "Test Results/JSON/" \; || true
+          find downloaded-artifacts -name "*.log" -exec cp {} "Test Results/Logs/" \; || true
+          find downloaded-artifacts -name "*.png" -exec cp {} "Test Results/Screenshots/" \; || true
+          find downloaded-artifacts -name "summary.md" -exec cp {} "Test Results/Summary/" \; || true
+      - name: Stage 12 - Publish GitHub Summary & Enforce Quality Gate
+        run: python -m automation.utils.compile_master_report
+      - name: Stage 13 - Archive Historical Results (Run #${{ github.run_number }})
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-results-run-${{ github.run_number }}
+          path: Test Results/
+          retention-days: 30

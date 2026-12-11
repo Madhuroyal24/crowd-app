@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "60717631770",
+    "project_id": "crowdplus-68aef",
+    "storage_bucket": "crowdplus-68aef.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:60717631770:android:a8027ec8390f9d78d8c4a3",
+        "android_client_info": {
+          "package_name": "com.crowdpulse.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyATu1jNLxN2puHFqYD_LVvLAb3jQupItCs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
+

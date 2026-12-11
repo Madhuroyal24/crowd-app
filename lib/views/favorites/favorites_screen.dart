@@ -23,34 +23,27 @@ class FavoritesScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Saved Favorites'),
       ),
-      body: !authProvider.isAuthenticated
+      body: favLocations.isEmpty
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.favorite_border, size: 64, color: Colors.grey),
+                  const Icon(Icons.favorite_outline, size: 64, color: Colors.grey),
                   const SizedBox(height: 16),
-                  const Text('Sign in to view and save your favorite venues.', style: TextStyle(color: Colors.grey)),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () => context.push('/auth/login'),
-                    child: const Text('Sign In'),
-                  ),
+                  const Text('No favorite places saved yet.', style: TextStyle(color: Colors.grey, fontSize: 16)),
+                  const SizedBox(height: 8),
+                  const Text('Tap the heart icon on any venue to save it here.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  if (!authProvider.isAuthenticated) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton(
+                      onPressed: () => context.push('/auth/login'),
+                      child: const Text('Sign In to Sync Favorites'),
+                    ),
+                  ],
                 ],
               ),
             )
-          : favLocations.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(Icons.favorite_outline, size: 64, color: Colors.grey),
-                      SizedBox(height: 16),
-                      Text('No favorite places saved yet.', style: TextStyle(color: Colors.grey)),
-                    ],
-                  ),
-                )
-              : ListView.builder(
+          : ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: favLocations.length,
                   itemBuilder: (context, index) {
@@ -66,7 +59,7 @@ class FavoritesScreen extends StatelessWidget {
                       isFavorite: true,
                       onFavoriteToggle: () {
                         favoritesProvider.toggleFavorite(
-                          authProvider.firebaseUser!.uid,
+                          authProvider.firebaseUser?.uid ?? 'guest',
                           location.id,
                         );
                       },

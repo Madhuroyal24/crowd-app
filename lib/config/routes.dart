@@ -9,11 +9,14 @@ import '../views/main_navigation_wrapper.dart';
 import '../views/location_detail/location_detail_screen.dart';
 import '../views/report/report_crowd_screen.dart';
 import '../views/analytics/analytics_screen.dart';
+import '../views/notifications/notifications_screen.dart';
+import '../views/onboarding/onboarding_screen.dart';
+import '../views/profile/profile_screen.dart';
 
 class AppRouter {
   static GoRouter createRouter(BuildContext context) {
     return GoRouter(
-      initialLocation: '/',
+      initialLocation: '/onboarding',
       redirect: (BuildContext context, GoRouterState state) {
         final authProvider = Provider.of<AuthProvider>(context, listen: false);
         final bool loggedIn = authProvider.isAuthenticated;
@@ -33,8 +36,24 @@ class AppRouter {
       },
       routes: [
         GoRoute(
+          path: '/onboarding',
+          builder: (context, state) => const OnboardingScreen(),
+        ),
+        GoRoute(
           path: '/',
-          builder: (context, state) => const MainNavigationWrapper(),
+          builder: (context, state) {
+            final tabParam = state.uri.queryParameters['tab'];
+            final initialIndex = int.tryParse(tabParam ?? '') ?? 0;
+            return MainNavigationWrapper(initialIndex: initialIndex);
+          },
+        ),
+        GoRoute(
+          path: '/notifications',
+          builder: (context, state) => const NotificationsScreen(),
+        ),
+        GoRoute(
+          path: '/profile',
+          builder: (context, state) => const ProfileScreen(),
         ),
         GoRoute(
           path: '/auth/login',

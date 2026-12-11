@@ -4,12 +4,13 @@ import '../services/firestore_service.dart';
 class FavoritesProvider extends ChangeNotifier {
   final FirestoreService _firestoreService = FirestoreService();
 
-  List<String> _favoriteLocationIds = [];
+  final List<String> _favoriteLocationIds = ['venue_sbi_mg', 'venue_phoenix'];
 
   List<String> get favoriteLocationIds => _favoriteLocationIds;
 
   void setFavorites(List<String> favs) {
-    _favoriteLocationIds = favs;
+    _favoriteLocationIds.clear();
+    _favoriteLocationIds.addAll(favs);
     notifyListeners();
   }
 
@@ -27,15 +28,11 @@ class FavoritesProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _firestoreService.toggleFavorite(uid, locationId, !currentlyFav);
-    } catch (e) {
-      // Revert if error
-      if (currentlyFav) {
-        _favoriteLocationIds.add(locationId);
-      } else {
-        _favoriteLocationIds.remove(locationId);
+      if (uid.isNotEmpty && uid != 'anonymous') {
+        await _firestoreService.toggleFavorite(uid, locationId, !currentlyFav);
       }
-      notifyListeners();
+    } catch (_) {
+      // Keep local state on error / offline
     }
   }
 }

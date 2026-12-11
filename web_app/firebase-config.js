@@ -12,7 +12,7 @@ const FIREBASE_CONFIG = {
   appId:             "1:60717631770:web:a8027ec8390f9d78d8c4a3"
 };
 
-const GOOGLE_MAPS_API_KEY = "YOUR_GOOGLE_MAPS_API_KEY_HERE";
+const GOOGLE_MAPS_API_KEY = "AIzaSyBGa2SdJvtSyAcOeELPCoDCnm4NI9gLHos";
 const FCM_VAPID_KEY       = "YOUR_FCM_VAPID_PUBLIC_KEY_HERE";
 
 // Global Database Handles

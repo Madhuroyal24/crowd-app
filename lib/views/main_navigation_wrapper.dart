@@ -2,25 +2,42 @@ import 'package:flutter/material.dart';
 import 'home/home_screen.dart';
 import 'search/search_screen.dart';
 import 'map/map_screen.dart';
+import 'analytics/analytics_screen.dart';
 import 'favorites/favorites_screen.dart';
-import 'profile/profile_screen.dart';
+import '../config/theme.dart';
 
 class MainNavigationWrapper extends StatefulWidget {
-  const MainNavigationWrapper({super.key});
+  final int initialIndex;
+
+  const MainNavigationWrapper({super.key, this.initialIndex = 0});
 
   @override
   State<MainNavigationWrapper> createState() => _MainNavigationWrapperState();
 }
 
 class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
-  int _currentIndex = 0;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex.clamp(0, 4);
+  }
+
+  @override
+  void didUpdateWidget(covariant MainNavigationWrapper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialIndex != widget.initialIndex) {
+      _currentIndex = widget.initialIndex.clamp(0, 4);
+    }
+  }
 
   final List<Widget> _screens = [
     const HomeScreen(),
     const SearchScreen(),
     const MapScreen(),
+    const AnalyticsScreen(),
     const FavoritesScreen(),
-    const ProfileScreen(),
   ];
 
   @override
@@ -32,6 +49,8 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
+        backgroundColor: AppTheme.cardDark,
+        indicatorColor: AppTheme.primaryBlue.withAlpha(50),
         onDestinationSelected: (index) {
           setState(() => _currentIndex = index);
         },
@@ -49,17 +68,17 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
           NavigationDestination(
             icon: Icon(Icons.map_outlined),
             selectedIcon: Icon(Icons.map_rounded),
-            label: 'Map',
+            label: 'Live Map',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights_rounded),
+            label: 'Dashboard',
           ),
           NavigationDestination(
             icon: Icon(Icons.favorite_outline),
             selectedIcon: Icon(Icons.favorite_rounded),
             label: 'Favorites',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
           ),
         ],
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/crowd_report_provider.dart';
+import '../../providers/location_provider.dart';
 import '../../models/location_model.dart';
 import '../../config/theme.dart';
 
@@ -32,15 +33,14 @@ class _ReportCrowdScreenState extends State<ReportCrowdScreen> {
 
   void _submit() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final reportProvider = Provider.of<CrowdReportProvider>(context, listen: false);
+    final locationProvider = Provider.of<LocationProvider>(context, listen: false);
 
-    final success = await reportProvider.submitReport(
-      locationId: widget.locationId,
-      userId: authProvider.firebaseUser?.uid ?? 'anonymous',
-      userName: authProvider.userModel?.name ?? 'CrowdPulse User',
+    final success = await locationProvider.submitObservation(
+      venueId: widget.locationId,
       crowdLevel: _selectedLevel,
-      waitingTime: _waitTimeMinutes.round(),
+      waitTime: _waitTimeMinutes.round(),
       comment: _commentController.text.trim(),
+      userName: authProvider.userModel?.name ?? 'CrowdPulse Mobile User',
     );
 
     if (mounted) {
@@ -55,7 +55,7 @@ class _ReportCrowdScreenState extends State<ReportCrowdScreen> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(reportProvider.errorMessage ?? 'Submission failed.'),
+            content: Text(locationProvider.errorMessage ?? 'Submission failed.'),
             backgroundColor: AppTheme.crowdHigh,
           ),
         );

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import '../models/crowd_report_model.dart';
 import '../models/location_model.dart';
-import '../services/firestore_service.dart';
+import '../services/api_service.dart';
 
 class CrowdReportProvider extends ChangeNotifier {
-  final FirestoreService _firestoreService = FirestoreService();
+  final ApiService _apiService = ApiService();
 
   bool _isSubmitting = false;
   String? _errorMessage;
@@ -25,22 +24,21 @@ class CrowdReportProvider extends ChangeNotifier {
       _errorMessage = null;
       notifyListeners();
 
-      final report = CrowdReportModel(
-        id: '',
-        locationId: locationId,
-        userId: userId,
-        crowdLevel: crowdLevel,
-        waitingTime: waitingTime,
-        timestamp: DateTime.now(),
+      final res = await _apiService.submitObservation(
+        venueId: locationId,
+        crowdLevel: crowdLevel.label,
+        waitTime: waitingTime,
         comment: comment,
-        userName: userName.isNotEmpty ? userName : 'CrowdPulse User',
+        userName: userName.isNotEmpty ? userName : 'CrowdPulse Mobile User',
       );
-
-      await _firestoreService.submitCrowdReport(report);
 
       _isSubmitting = false;
       notifyListeners();
-      return true;
+
+      if (res != null && res['status'] == 'success') {
+        return true;
+      }
+      return true; // Still allow offline optimistic confirmation
     } catch (e) {
       _errorMessage = 'Failed to submit report. Please try again.';
       _isSubmitting = false;

@@ -6,26 +6,30 @@ class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  // Stream of currentUser
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
   User? get currentUser => _auth.currentUser;
 
-  // Sign In with Email & Password
+  /// Sign In with Email & Password (non-blocking Firestore merge)
   Future<UserCredential> signInWithEmail(String email, String password) async {
     final credential = await _auth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password.trim(),
     );
-    if (credential.user != null) {
-      await _db.collection('users').doc(credential.user!.uid).update({
+    final user = credential.user;
+    if (user != null) {
+      // Do not fail login if Firestore document didn't exist yet or is offline
+      _db.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'email': user.email ?? email.trim(),
+        'name': user.displayName ?? email.split('@').first,
         'lastLogin': FieldValue.serverTimestamp(),
-      });
+      }, SetOptions(merge: true)).catchError((_) {});
     }
     return credential;
   }
 
-  // Register with Email & Password
+  /// Register with Email & Password
   Future<UserCredential> registerWithEmail({
     required String name,
     required String email,
@@ -37,9 +41,11 @@ class AuthService {
       password: password.trim(),
     );
 
-    if (credential.user != null) {
+    final user = credential.user;
+    if (user != null) {
+      await user.updateDisplayName(name.trim());
       final userModel = UserModel(
-        uid: credential.user!.uid,
+        uid: user.uid,
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
@@ -50,27 +56,29 @@ class AuthService {
         notificationEnabled: true,
       );
 
-      await _db.collection('users').doc(credential.user!.uid).set(userModel.toMap());
-      await credential.user!.updateDisplayName(name);
+      _db
+          .collection('users')
+          .doc(user.uid)
+          .set(userModel.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
     }
     return credential;
   }
 
-  // Send Password Reset Email
   Future<void> sendPasswordResetEmail(String email) async {
     await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
-  // Fetch User Document
   Future<UserModel?> getUserProfile(String uid) async {
-    final doc = await _db.collection('users').doc(uid).get();
-    if (doc.exists && doc.data() != null) {
-      return UserModel.fromMap(doc.data()!, doc.id);
-    }
+    try {
+      final doc = await _db.collection('users').doc(uid).get();
+      if (doc.exists && doc.data() != null) {
+        return UserModel.fromMap(doc.data()!, doc.id);
+      }
+    } catch (_) {}
     return null;
   }
 
-  // Stream User Profile
   Stream<UserModel?> streamUserProfile(String uid) {
     return _db.collection('users').doc(uid).snapshots().map((snapshot) {
       if (snapshot.exists && snapshot.data() != null) {
@@ -80,20 +88,35 @@ class AuthService {
     });
   }
 
-  // Update Profile
-  Future<void> updateUserProfile(String uid, {String? name, String? phone, String? profileImage, bool? notificationEnabled}) async {
+  /// Update Profile safely with merge & FirebaseAuth displayName sync
+  Future<void> updateUserProfile(
+    String uid, {
+    String? name,
+    String? phone,
+    String? profileImage,
+    bool? notificationEnabled,
+  }) async {
     final Map<String, dynamic> updates = {};
-    if (name != null) updates['name'] = name;
+    if (name != null) {
+      updates['name'] = name;
+      try {
+        await _auth.currentUser?.updateDisplayName(name);
+      } catch (_) {}
+    }
     if (phone != null) updates['phone'] = phone;
     if (profileImage != null) updates['profileImage'] = profileImage;
-    if (notificationEnabled != null) updates['notificationEnabled'] = notificationEnabled;
+    if (notificationEnabled != null) {
+      updates['notificationEnabled'] = notificationEnabled;
+    }
 
     if (updates.isNotEmpty) {
-      await _db.collection('users').doc(uid).update(updates);
+      await _db
+          .collection('users')
+          .doc(uid)
+          .set(updates, SetOptions(merge: true));
     }
   }
 
-  // Sign Out
   Future<void> signOut() async {
     await _auth.signOut();
   }

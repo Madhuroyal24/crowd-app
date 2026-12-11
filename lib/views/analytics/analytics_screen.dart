@@ -1,237 +1,261 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../../services/firestore_service.dart';
-import '../../models/analytics_model.dart';
+import '../../services/api_service.dart';
 import '../../config/theme.dart';
+import '../../models/location_model.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   final String locationId;
 
-  const AnalyticsScreen({super.key, required this.locationId});
+  const AnalyticsScreen({super.key, this.locationId = ''});
 
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
-  int _selectedTab = 0; // 0: Daily, 1: Weekly, 2: Monthly
+  final ApiService _apiService = ApiService();
+  Map<String, dynamic>? _summary;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchSummary();
+  }
+
+  Future<void> _fetchSummary() async {
+    final s = await _apiService.getDashboardSummary();
+    if (mounted) {
+      setState(() {
+        _summary = s;
+        _loading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final firestoreService = FirestoreService();
-    final theme = Theme.of(context);
+    if (_loading && _summary == null) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator(color: AppTheme.primaryBlue)),
+      );
+    }
+
+    final totalVenues = _summary?['totalVenuesTracked'] ?? 35;
+    final totalObs = _summary?['totalObservations'] ?? 31;
+    final avgWait = _summary?['averageWaitTimeMinutes'] ?? 14;
+    final crowdDist = _summary?['crowdDistribution'] as Map<String, dynamic>? ?? {
+      'Low': 8,
+      'Moderate': 18,
+      'High': 7,
+      'Very High': 2,
+    };
+    final busiest = (_summary?['busiestVenues'] as List?)?.map((v) {
+      final m = v as Map<String, dynamic>;
+      return LocationModel.fromMap(m, m['id']?.toString() ?? '');
+    }).toList() ?? [];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Crowd Analytics & Trends'),
+        title: const Text('Live Crowd Intelligence', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchSummary),
+        ],
       ),
-      body: FutureBuilder<LocationAnalyticsModel?>(
-        future: firestoreService.getLocationAnalytics(widget.locationId),
-        builder: (context, snapshot) {
-          final analytics = snapshot.data ?? _generateFallbackAnalytics(widget.locationId);
-
-          final activeData = _selectedTab == 0
-              ? analytics.dailyVisitors
-              : _selectedTab == 1
-                  ? analytics.weeklyVisitors
-                  : analytics.monthlyVisitors;
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // KPI Metrics Grid
+            Row(
               children: [
-                // Tab Selector
-                Row(
-                  children: [
-                    _buildTabChip('Daily', 0),
-                    const SizedBox(width: 8),
-                    _buildTabChip('Weekly', 1),
-                    const SizedBox(width: 8),
-                    _buildTabChip('Monthly', 2),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // Visitor Trend Chart
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Footfall Trend (${_selectedTab == 0 ? 'Daily' : _selectedTab == 1 ? 'Weekly' : 'Monthly'})',
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text('Average visitor count', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          height: 220,
-                          child: BarChart(
-                            BarChartData(
-                              alignment: BarChartAlignment.spaceAround,
-                              maxY: 150,
-                              barTouchData: BarTouchData(enabled: true),
-                              titlesData: FlTitlesData(
-                                show: true,
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (val, meta) {
-                                      int idx = val.toInt();
-                                      if (idx >= 0 && idx < activeData.length) {
-                                        return SideTitleWidget(
-                                          axisSide: meta.axisSide,
-                                          child: Text(activeData[idx].label, style: const TextStyle(fontSize: 11)),
-                                        );
-                                      }
-                                      return const SizedBox.shrink();
-                                    },
-                                  ),
-                                ),
-                                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              ),
-                              borderData: FlBorderData(show: false),
-                              barGroups: List.generate(activeData.length, (index) {
-                                return BarChartGroupData(
-                                  x: index,
-                                  barRods: [
-                                    BarChartRodData(
-                                      toY: activeData[index].value,
-                                      color: AppTheme.primaryBlue,
-                                      width: 16,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ],
-                                );
-                              }),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Peak Hours Graph
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Peak Busy Hours', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        const Text('Crowd density curve over 24 hours', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          height: 200,
-                          child: LineChart(
-                            LineChartData(
-                              gridData: const FlGridData(show: false),
-                              titlesData: FlTitlesData(
-                                show: true,
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (val, meta) {
-                                      int idx = val.toInt();
-                                      if (idx >= 0 && idx < analytics.peakHoursData.length) {
-                                        return SideTitleWidget(
-                                          axisSide: meta.axisSide,
-                                          child: Text(analytics.peakHoursData[idx].label, style: const TextStyle(fontSize: 10)),
-                                        );
-                                      }
-                                      return const SizedBox.shrink();
-                                    },
-                                  ),
-                                ),
-                                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              ),
-                              borderData: FlBorderData(show: false),
-                              lineBarsData: [
-                                LineChartBarData(
-                                  spots: List.generate(analytics.peakHoursData.length, (i) {
-                                    return FlSpot(i.toDouble(), analytics.peakHoursData[i].value);
-                                  }),
-                                  isCurved: true,
-                                  color: AppTheme.aiAccent,
-                                  barWidth: 3,
-                                  isStrokeCapRound: true,
-                                  dotData: const FlDotData(show: false),
-                                  belowBarData: BarAreaData(
-                                    show: true,
-                                    color: AppTheme.aiAccent.withOpacity(0.2),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                _buildKpiCard('Venues Tracked', '$totalVenues', Icons.business_outlined, AppTheme.primaryBlue),
+                const SizedBox(width: 12),
+                _buildKpiCard('Avg Wait Time', '$avgWait min', Icons.timer_outlined, AppTheme.crowdModerate),
               ],
             ),
-          );
-        },
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _buildKpiCard('Live Observations', '$totalObs', Icons.visibility_outlined, AppTheme.crowdLow),
+                const SizedBox(width: 12),
+                _buildKpiCard('AI Engine Status', 'ACTIVE', Icons.bolt_rounded, AppTheme.aiAccent),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // Crowd Distribution Chart
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppTheme.cardDark,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTheme.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('System Crowd Level Breakdown', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  const Text('Distribution across all monitored facilities', style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: 150,
+                    child: BarChart(
+                      BarChartData(
+                        maxY: 25,
+                        alignment: BarChartAlignment.spaceAround,
+                        barTouchData: BarTouchData(enabled: false),
+                        titlesData: FlTitlesData(
+                          show: true,
+                          bottomTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              getTitlesWidget: (val, meta) {
+                                final keys = ['Low', 'Moderate', 'High', 'Very High'];
+                                final i = val.toInt();
+                                if (i >= 0 && i < keys.length) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Text(keys[i], style: const TextStyle(color: AppTheme.textMuted, fontSize: 10)),
+                                  );
+                                }
+                                return const SizedBox();
+                              },
+                            ),
+                          ),
+                          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        ),
+                        gridData: const FlGridData(show: false),
+                        borderData: FlBorderData(show: false),
+                        barGroups: [
+                          _buildBar(0, (crowdDist['Low'] as num?)?.toDouble() ?? 8, AppTheme.crowdLow),
+                          _buildBar(1, (crowdDist['Moderate'] as num?)?.toDouble() ?? 18, AppTheme.crowdModerate),
+                          _buildBar(2, (crowdDist['High'] as num?)?.toDouble() ?? 7, AppTheme.crowdHigh),
+                          _buildBar(3, (crowdDist['Very High'] as num?)?.toDouble() ?? 2, AppTheme.crowdVeryHigh),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // Busiest Facilities Leaderboard
+            const Text('Highest Queue Wait Times', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+
+            if (busiest.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardDark,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.cardBorder),
+                ),
+                child: const Center(child: Text('Live data is updating...', style: TextStyle(color: AppTheme.textMuted))),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: busiest.length > 5 ? 5 : busiest.length,
+                itemBuilder: (context, index) {
+                  final v = busiest[index];
+                  final col = AppTheme.getCrowdColor(v.currentCrowdLevel.label);
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardDark,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: col.withAlpha(40),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('${index + 1}', style: TextStyle(color: col, fontWeight: FontWeight.bold, fontSize: 13)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(v.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                              Text('${v.category} • ${v.city}', style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('~${v.estimatedWaitTime}m', style: TextStyle(color: col, fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text('${v.currentCrowdLevel.label} Crowd', style: TextStyle(color: col, fontSize: 10)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 30),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildTabChip(String label, int index) {
-    final isSelected = _selectedTab == index;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      selectedColor: AppTheme.primaryBlue,
-      labelStyle: TextStyle(color: isSelected ? Colors.white : null, fontWeight: FontWeight.bold),
-      onSelected: (_) => setState(() => _selectedTab = index),
+  BarChartGroupData _buildBar(int x, double y, Color color) {
+    return BarChartGroupData(
+      x: x,
+      barRods: [
+        BarChartRodData(
+          toY: y,
+          color: color,
+          width: 22,
+          borderRadius: BorderRadius.circular(6),
+        ),
+      ],
     );
   }
 
-  LocationAnalyticsModel _generateFallbackAnalytics(String locId) {
-    return LocationAnalyticsModel(
-      locationId: locId,
-      dailyVisitors: [
-        AnalyticsDataPoint(label: '8 AM', value: 20),
-        AnalyticsDataPoint(label: '11 AM', value: 65),
-        AnalyticsDataPoint(label: '2 PM', value: 90),
-        AnalyticsDataPoint(label: '5 PM', value: 120),
-        AnalyticsDataPoint(label: '8 PM', value: 70),
-      ],
-      weeklyVisitors: [
-        AnalyticsDataPoint(label: 'Mon', value: 45),
-        AnalyticsDataPoint(label: 'Tue', value: 50),
-        AnalyticsDataPoint(label: 'Wed', value: 60),
-        AnalyticsDataPoint(label: 'Thu', value: 55),
-        AnalyticsDataPoint(label: 'Fri', value: 110),
-        AnalyticsDataPoint(label: 'Sat', value: 140),
-        AnalyticsDataPoint(label: 'Sun', value: 130),
-      ],
-      monthlyVisitors: [
-        AnalyticsDataPoint(label: 'W1', value: 420),
-        AnalyticsDataPoint(label: 'W2', value: 510),
-        AnalyticsDataPoint(label: 'W3', value: 480),
-        AnalyticsDataPoint(label: 'W4', value: 620),
-      ],
-      averageQueueTime: 14.5,
-      peakHoursData: [
-        AnalyticsDataPoint(label: '6am', value: 10),
-        AnalyticsDataPoint(label: '9am', value: 40),
-        AnalyticsDataPoint(label: '12pm', value: 85),
-        AnalyticsDataPoint(label: '3pm', value: 60),
-        AnalyticsDataPoint(label: '6pm', value: 95),
-        AnalyticsDataPoint(label: '9pm', value: 30),
-      ],
+  Widget _buildKpiCard(String label, String value, IconData icon, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppTheme.cardDark,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(label, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                Icon(icon, color: color, size: 18),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(value, style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w800)),
+          ],
+        ),
+      ),
     );
   }
 }
