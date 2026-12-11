@@ -13,7 +13,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -70,16 +70,51 @@ jobs:
           python -m py_compile web_app/server.py
           python -m pytest --collect-only -q automation/tests/test_selenium_e2e.py
 
-      # Stage 5: Deploy to GitHub Pages
+      # Stage 5: Deploy to GitHub Pages (Actions + Dual gh-pages Fallback)
       - name: Stage 5a - Configure GitHub Pages
+        id: pages_cfg
+        continue-on-error: true
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Stage 5b - Upload Pages Artifact
+        if: steps.pages_cfg.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
       - name: Stage 5c - Deploy to GitHub Pages
         id: deployment
+        if: steps.pages_cfg.outcome == 'success'
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+
+      - name: Stage 5d - Dual Deploy Fallback (gh-pages Branch & Pages API)
+        if: steps.deployment.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd _site
+          touch .nojekyll
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b gh-pages
+          git add -A
+          git commit -m "Deploy CrowdPulse web_app to gh-pages"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages:gh-pages
+
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages" \
+            -d '{"source":{"branch":"gh-pages","path":"/"}}' || true
+
+          curl -sS -X PUT \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages" \
+            -d '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}' || true
 
       - name: Resolve Live BASE_URL
         id: resolve_url
@@ -96,7 +131,7 @@ jobs:
         env:
           BASE_URL: ${{ steps.resolve_url.outputs.base_url }}
         run: |
-          for i in $(seq 1 24); do
+          for i in $(seq 1 36); do
             CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL" || true)
             echo "Attempt $i: $BASE_URL -> HTTP $CODE"
             if [ "$CODE" = "200" ]; then
@@ -104,7 +139,7 @@ jobs:
             fi
             sleep 5
           done
-          echo "Deployment did not return HTTP 200 within 120s."
+          echo "Deployment did not return HTTP 200 within 180s."
           exit 1
 
       # Stage 7: Deployment Verification
