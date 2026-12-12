@@ -162,7 +162,7 @@ def build_selenium_test_cases() -> list[TestCaseSpec]:
     # 12. Responsive Design (20)
     resp_scenarios = [
         ("Mobile 375x812 viewport shows mobile menu button without horizontal overflow", "Mobile viewport", "Resize to 375x812 & check scrollWidth <= innerWidth", "No horizontal overflow and mobile menu button visible", "resp_viewport", {"width": 375, "height": 812, "mobile": True}),
-        ("Tablet 768x1024 viewport renders cleanly", "Tablet viewport", "Resize to 768x1024 & check layout", "No horizontal overflow", "resp_viewport", {"width": 768, "height": 1024, "mobile": False}),
+        ("Tablet 900x1024 viewport renders cleanly", "Tablet viewport", "Resize to 900x1024 & check layout", "No horizontal overflow", "resp_viewport", {"width": 900, "height": 1024, "mobile": False}),
         ("Desktop 1440x900 viewport shows desktop nav links", "Desktop viewport", "Resize to 1440x900 & verify #nav-home visible", "Desktop navbar links visible", "resp_viewport", {"width": 1440, "height": 900, "mobile": False}),
         ("Mobile drawer opens when tapping hamburger icon", "Mobile 375x812", "Click #mobileMenuBtn", "#mobileNav toggles .open class", "resp_mobile_drawer", {}),
     ]

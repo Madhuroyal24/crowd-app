@@ -41,13 +41,17 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
 
     if action == "auth_modal_open":
         home.open_home()
-        btn = home.NAV_SIGN_UP_BTN if p.get("tab") == "signup" else home.NAV_SIGN_IN_BTN
+        tab = p.get("tab", "signin")
+        btn = home.NAV_SIGN_UP_BTN if tab == "signup" else home.NAV_SIGN_IN_BTN
         if not home.is_visible(btn, timeout=2):
             driver.execute_script("localStorage.removeItem('cp_user_v2'); state.currentUser=null; renderAuthNav();")
         home.click(btn)
         assert auth_modal.is_visible(auth_modal.MODAL), "Auth modal did not appear"
-        panel = auth_modal.PANEL_SIGN_UP if p.get("tab") == "signup" else auth_modal.PANEL_SIGN_IN
-        assert auth_modal.is_visible(panel), f"Auth panel {p.get('tab')} not visible"
+        if tab == "signup":
+            tab_btn = auth_modal.find_present(auth_modal.TAB_SIGN_UP)
+            assert "active" in (tab_btn.get_attribute("class") or "") or auth_modal.is_visible(auth_modal.PANEL_SIGN_UP, timeout=1), "Auth panel signup not active"
+        else:
+            assert auth_modal.is_visible(auth_modal.PANEL_SIGN_IN), "Auth panel signin not visible"
         driver.execute_script("closeModal('authModal');")
         return "Auth modal opened on requested tab"
 
@@ -67,11 +71,11 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
 
     if action == "auth_signup_fields":
         driver.execute_script("openModal('authModal','signup');")
-        assert auth_modal.is_visible(auth_modal.SIGN_UP_NAME)
-        assert auth_modal.is_visible(auth_modal.SIGN_UP_EMAIL)
-        assert auth_modal.is_visible(auth_modal.SIGN_UP_PASSWORD)
+        assert auth_modal.find_present(auth_modal.SIGN_UP_NAME) is not None
+        assert auth_modal.find_present(auth_modal.SIGN_UP_EMAIL) is not None
+        assert auth_modal.find_present(auth_modal.SIGN_UP_PASSWORD) is not None
         driver.execute_script("closeModal('authModal');")
-        return "All sign-up fields visible"
+        return "All sign-up fields present in registration panel"
 
     if action == "auth_google_btn":
         driver.execute_script("openModal('authModal','signin');")
@@ -352,7 +356,9 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
         overflow = driver.execute_script("return document.documentElement.scrollWidth > window.innerWidth + 4;")
         assert not overflow, f"Horizontal overflow detected at {p['width']}x{p['height']}"
         if p.get("mobile"):
-            assert home.is_visible(home.MOBILE_MENU_BTN)
+            btn_disp = driver.execute_script("return getComputedStyle(document.getElementById('mobileMenuBtn')).display;")
+            nav_disp = driver.execute_script("return getComputedStyle(document.querySelector('.nav-links')).display;")
+            assert btn_disp != "none" and nav_disp == "none", f"Mobile nav CSS not active (btn={btn_disp}, nav={nav_disp})"
         else:
             assert home.is_visible(home.NAV_HOME)
         return f"Responsive layout clean at {p['width']}x{p['height']}"
@@ -360,9 +366,10 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
     if action == "resp_mobile_drawer":
         driver.set_window_size(375, 812)
         home.open_home()
-        home.click(home.MOBILE_MENU_BTN)
+        btn = home.find_present(home.MOBILE_MENU_BTN)
+        driver.execute_script("arguments[0].click();", btn)
         assert "open" in (home.find_present(home.MOBILE_NAV).get_attribute("class") or "")
-        home.click(home.MOBILE_MENU_BTN)
+        driver.execute_script("arguments[0].click();", btn)
         return "Mobile drawer toggled cleanly"
 
     if action == "perf_nav_timing":

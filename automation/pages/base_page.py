@@ -13,11 +13,24 @@ class BasePage:
         self.base_url = base_url
         self.wait = WebDriverWait(driver, timeout)
 
+    SPA_PAGES = {"home", "dashboard", "search", "detail", "report", "favorites", "profile", "admin"}
+
     @retry_on_exception(max_attempts=2, delay_seconds=0.5)
     def open(self, fragment: str = "") -> None:
-        target = self.base_url if not fragment else f"{self.base_url}#{fragment.lstrip('#')}"
-        self.driver.get(target)
-        self.wait.until(lambda d: d.execute_script("return document.readyState") == "complete")
+        frag = fragment.lstrip("#").strip()
+        if not frag or frag not in self.SPA_PAGES:
+            target = self.base_url if not frag else f"{self.base_url}#{frag}"
+            self.driver.get(target)
+            self.wait.until(lambda d: d.execute_script("return document.readyState") == "complete")
+            return
+
+        if not self.driver.current_url.startswith(self.base_url):
+            self.driver.get(self.base_url)
+            self.wait.until(lambda d: d.execute_script("return document.readyState") == "complete")
+
+        self.wait.until(lambda d: d.execute_script("return typeof navigateTo === 'function';"))
+        self.driver.execute_script("navigateTo(arguments[0]);", frag)
+        self.wait.until(lambda d: self.is_page_active(f"page-{frag}"))
 
     def find_visible(self, locator: tuple[str, str]):
         return self.wait.until(EC.visibility_of_element_located(locator))
