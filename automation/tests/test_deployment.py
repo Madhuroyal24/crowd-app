@@ -21,27 +21,30 @@ def _build_deploy_cases() -> list[TestCaseSpec]:
 DEPLOY_CASES = _build_deploy_cases()
 
 
+_SESSION = requests.Session()
+
+
 @pytest.mark.parametrize("spec", DEPLOY_CASES, ids=[c.test_id for c in DEPLOY_CASES])
 def test_live_deployment_status(spec: TestCaseSpec, case_meta):
     base_url = validate_live_base_url()
     a = spec.action
 
     if a == "dep_root":
-        r = requests.get(base_url, timeout=15)
+        r = _SESSION.get(base_url, timeout=15)
         assert r.status_code == 200 and 'id="page-home"' in r.text
     elif a == "dep_css":
-        r = requests.get(urljoin(base_url, "styles.css"), timeout=15)
+        r = _SESSION.get(urljoin(base_url, "styles.css"), timeout=15)
         assert r.status_code == 200 and ".hero-title" in r.text
     elif a == "dep_js":
-        r = requests.get(urljoin(base_url, "app.js"), timeout=15)
+        r = _SESSION.get(urljoin(base_url, "app.js"), timeout=15)
         assert r.status_code == 200 and "navigateTo" in r.text
     elif a == "dep_firebase":
-        r = requests.get(urljoin(base_url, "firebase-config.js"), timeout=15)
+        r = _SESSION.get(urljoin(base_url, "firebase-config.js"), timeout=15)
         assert r.status_code == 200 and "FIREBASE_CONFIG" in r.text
     elif a == "dep_manifest":
-        r = requests.get(urljoin(base_url, "manifest.json"), timeout=15)
+        r = _SESSION.get(urljoin(base_url, "manifest.json"), timeout=15)
         assert r.status_code == 200 and "CrowdPulse" in r.text
     elif a == "dep_sw":
-        r = requests.get(urljoin(base_url, "sw.js"), timeout=15)
+        r = _SESSION.get(urljoin(base_url, "sw.js"), timeout=15)
         assert r.status_code == 200
     case_meta["actual_result"] = f"Verified {a} on {base_url}"

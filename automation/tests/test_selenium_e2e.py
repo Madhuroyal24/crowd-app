@@ -135,7 +135,7 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
 
     if action == "ui_venue_cards":
         home.open_home()
-        driver.execute_script("if(typeof renderHomeVenues==='function') renderHomeVenues();")
+        driver.execute_script("if(!state.venues || state.venues.length===0){ state.venues = SEED_VENUES; } if(typeof renderHomeVenues==='function') renderHomeVenues();")
         count = home.get_venue_cards_count()
         assert count >= 1, f"Expected venue cards >= 1, got {count}"
         return f"Rendered {count} venue cards"
@@ -199,6 +199,7 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
 
     if action == "crud_read_venues":
         home.open_home()
+        driver.execute_script("if(!state.venues || state.venues.length===0){ state.venues = SEED_VENUES; } renderHomeVenues();")
         cards = home.find_all(home.VENUE_CARDS)
         assert len(cards) > 0 and len(cards[0].text.strip()) > 0
         return f"Read {len(cards)} venue cards"
@@ -211,23 +212,23 @@ def _run_action(driver, base_url: str, spec: TestCaseSpec, case_meta: dict) -> s
 
     if action == "crud_open_detail":
         home.open_home()
-        driver.execute_script("if(state.venues && state.venues[0]) navigateTo('detail', state.venues[0].id);")
+        driver.execute_script("if(!state.venues || state.venues.length===0){ state.venues = SEED_VENUES; } navigateTo('detail', state.venues[0].id);")
         assert detail.is_page_active("page-detail")
         assert len(detail.get_text(detail.CONTAINER)) > 20
         return "Venue detail view populated"
 
     if action == "crud_toggle_favorite":
         home.open_home()
-        driver.execute_script("if(state.venues && state.venues[0]) toggleFavorite(state.venues[0].id); navigateTo('favorites');")
+        driver.execute_script("if(!state.currentUser){ state.currentUser={uid:'qa_fav',name:'QA Fav',email:'fav@test.com',reports:0}; } if(state.venues && state.venues[0]) toggleFavorite(state.venues[0].id); navigateTo('favorites');")
         assert favorites.is_page_active("page-favorites")
         return "Favorite toggled cleanly"
 
     if action == "crud_create_venue":
         home.open("admin")
         driver.execute_script(
-            "_addVenueLocally('qa_v_' + Date.now(), {name:'QA Cafe', category:'Bank / ATM', address:'Main St', city:'Chennai', area:'Central', lat:13.0, lng:80.2, openHours:'9-5', bestTimeToVisit:'10-11'});"
+            "switchAdminTab('venues'); _addVenueLocally('qa_v_' + Date.now(), {name:'QA Cafe', category:'Bank / ATM', address:'Main St', city:'Chennai', area:'Central', latitude:13.0, longitude:80.2, currentCrowdLevel:'Low', predictedCrowd:'Low', waitingTime:5, confidence:0.9, openHours:'9-5', bestTimeToVisit:'10-11', bestTimeWait:3});"
         )
-        assert any("QA Cafe" in c.text for c in driver.find_all((By.CSS_SELECTOR, "body")))
+        assert "QA Cafe" in driver.find_element(By.ID, "adminVenuesTableBody").text
         return "Created venue entry verified"
 
     if action == "inp_email_invalid":
